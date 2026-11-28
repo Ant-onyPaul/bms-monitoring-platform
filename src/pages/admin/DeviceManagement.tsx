@@ -12,9 +12,10 @@ import { Customer, Device } from '../../types/database.types';
 import { useApiList } from '../../hooks/useApiList';
 import { DEVICE_FIELDS, createDevice } from '../../lib/onboarding';
 import { IconPlus, IconRack, IconLocation } from '../../components/icons';
+import { ONLINE_WINDOW_MS } from '../../services/deviceData/liveAdapters';
 
 const isOnline = (lastSeenAt: string | null) =>
-  lastSeenAt ? Date.now() - new Date(lastSeenAt).getTime() < 5 * 60 * 1000 : false;
+  lastSeenAt ? Date.now() - new Date(lastSeenAt).getTime() < ONLINE_WINDOW_MS : false;
 
 export default function DeviceManagement() {
   const navigate = useNavigate();

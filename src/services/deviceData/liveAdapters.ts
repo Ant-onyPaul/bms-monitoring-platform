@@ -11,8 +11,13 @@ import type { DataSourceRow, HistoryData, OverviewData, SectionId } from './type
    apiSource.ts; keeping these pure lets them be unit-tested without a backend.
    ========================================================================== */
 
+/** A device is online if it reported within this window. The LTE module reports
+    every ~12-13 minutes, so the window spans one missed report. Matches the
+    backend's ONLINE_WINDOW. */
+export const ONLINE_WINDOW_MS = 20 * 60 * 1000;
+
 /** A device that has not reported for this long is shown as not streaming. */
-export const STALE_MS = 30_000;
+export const STALE_MS = ONLINE_WINDOW_MS;
 
 /** How often the page polls telemetry/latest (see useDeviceRealtime). */
 export const LIVE_SAMPLE_LABEL = 'polled every 3 s';

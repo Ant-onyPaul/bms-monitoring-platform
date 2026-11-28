@@ -9,9 +9,10 @@ import { NameCell, AttributeCell, MonoCell, RowAction, relativeTime } from '../.
 import { Device } from '../../types/database.types';
 import { api } from '../../lib/api';
 import { IconRack, IconLocation } from '../../components/icons';
+import { ONLINE_WINDOW_MS } from '../../services/deviceData/liveAdapters';
 
 const isOnline = (lastSeenAt: string | null) =>
-  lastSeenAt ? Date.now() - new Date(lastSeenAt).getTime() < 5 * 60 * 1000 : false;
+  lastSeenAt ? Date.now() - new Date(lastSeenAt).getTime() < ONLINE_WINDOW_MS : false;
 
 export default function VendorDevices() {
   const navigate = useNavigate();

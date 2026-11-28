@@ -3,9 +3,10 @@ import { AlertItem } from '../components/AlertCard';
 import { relativeTime } from '../components/tableCells';
 import { Overview } from '../types/database.types';
 import { api } from '../lib/api';
+import { ONLINE_WINDOW_MS } from '../services/deviceData/liveAdapters';
 
 const REFRESH_MS = 15_000;
-const INGEST_STALE_MS = 5 * 60 * 1000;
+const INGEST_STALE_MS = ONLINE_WINDOW_MS;
 
 /** Dashboard figures, polled. The API scopes them to the signed-in user's role. */
 export function useOverview() {

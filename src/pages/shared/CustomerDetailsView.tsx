@@ -20,7 +20,7 @@ const isOnline = (lastSeenAt: string | null) =>
 interface CustomerDetailsViewProps {
   /** Route prefix for device links, e.g. "/admin". */
   basePath: string;
-  /** Only admins register devices on a customer's behalf; vendors view. */
+  /** Admins and the customer's vendor may register devices on its behalf. */
   canRegisterDevices: boolean;
 }
 

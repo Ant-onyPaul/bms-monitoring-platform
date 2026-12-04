@@ -45,10 +45,13 @@ export function LteModulePanel({
   lte,
   info,
   canFrames,
+  canReceivedAt = null,
 }: {
   lte: LteStatus | null;
   info: LteDeviceInfo | null;
   canFrames: number;
+  /** When the last CAN message arrived, so the badge does not look current after CAN stops. */
+  canReceivedAt?: string | null;
 }) {
   if (!lte && !info) return null;
   const reportedAt = lte ? `${lte.time_utc.replace(' ', 'T')}Z` : null;
@@ -61,7 +64,9 @@ export function LteModulePanel({
         meta={lte ? `frame ${lte.frame} · ${relativeTime(reportedAt)}` : undefined}
         actions={
           canFrames > 0 ? (
-            <Badge tone="info" size="xs">{canFrames} CAN frames received</Badge>
+            <Badge tone="info" size="xs">
+              CAN: {canFrames} frames{canReceivedAt ? ` · ${relativeTime(canReceivedAt)}` : ''}
+            </Badge>
           ) : (
             <Badge tone="warn" size="xs">No CAN data yet</Badge>
           )

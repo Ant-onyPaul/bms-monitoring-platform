@@ -10,6 +10,7 @@ import { relativeTime } from '../../components/tableCells';
 import DeviceLocation from '../../components/bms/DeviceLocation';
 import { BmsOverview } from '../../components/bms/BmsOverview';
 import { LteModulePanel } from '../../components/bms/LteModulePanel';
+import { CanDataPanel } from '../../components/bms/CanDataPanel';
 import { RackOverview } from '../../components/bms/RackOverview';
 import { ModuleOverview } from '../../components/bms/ModuleOverview';
 import { CellOverview } from '../../components/bms/CellOverview';
@@ -231,8 +232,10 @@ export default function DeviceDetails() {
             lte={live?.raw_data?.lte ?? null}
             info={live?.raw_data?.device_info ?? null}
             canFrames={live?.raw_data?.can_frames?.length ?? 0}
+            canReceivedAt={live?.raw_data?.can_received_at ?? null}
           />
           <BmsOverview data={liveOverview} device={device} />
+          <CanDataPanel can={live?.raw_data?.can ?? null} receivedAt={live?.raw_data?.can_received_at ?? null} />
         </>
       ) : (
         <p className="text-[13px] text-ink-3">Loading device…</p>

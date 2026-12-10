@@ -189,7 +189,7 @@ export function BmsOverview({ data, device }: BmsOverviewProps) {
           <TemperatureCard
             max={data.cellTemperatures.max}
             min={data.cellTemperatures.min}
-            avg={data.cellTemperatures.avg}
+            avg={data.cellTemperatures.avg ?? undefined}
             hottestSource={data.cellTemperatures.hottestSource ?? undefined}
             range={[10, 60]}
             className="lg:col-span-4"

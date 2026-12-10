@@ -64,6 +64,30 @@ export function seriesFrom(
   return points;
 }
 
+/** Cell temperature spread from the decoded CAN state (raw_data.can: rack →
+    message → latest frame). Uses every rack's latest Rack Status 5 that passed
+    the backend's range checks; out-of-range frames are ignored. The BMS sends
+    only min and max, so there is no mean. */
+export function cellTemperaturesFrom(live: DeviceCurrentData | null): OverviewData['cellTemperatures'] {
+  const racks: Record<string, Record<string, { valid?: boolean; signals?: Record<string, unknown> }>> =
+    live?.raw_data?.can ?? {};
+  let result: { min: number; max: number; hottestRack: string } | null = null;
+  for (const rack of Object.keys(racks).sort((a, b) => Number(a) - Number(b))) {
+    const frame = racks[rack]?.['Rack Status 5'];
+    if (!frame?.valid) continue;
+    const min = finite(frame.signals?.min_cell_temp as number);
+    const max = finite(frame.signals?.max_cell_temp as number);
+    if (min === null || max === null) continue;
+    if (!result) result = { min, max, hottestRack: rack };
+    else {
+      result.min = Math.min(result.min, min);
+      if (max > result.max) result = { ...result, max, hottestRack: rack };
+    }
+  }
+  if (!result) return null;
+  return { min: result.min, max: result.max, avg: null, hottestSource: `Rack ${result.hottestRack}` };
+}
+
 const TRAILING = 8;
 const tail = (series: SeriesPoint[]) => series.slice(-TRAILING).map((p) => p.value);
 
@@ -104,7 +128,7 @@ export function buildLiveOverview({ live, history, now, formatAge, formatTime }:
     ],
     sampleInterval: LIVE_SAMPLE_LABEL,
     streaming: isStreaming(live, now),
-    cellTemperatures: null,
+    cellTemperatures: cellTemperaturesFrom(live),
     energyToday: null,
     protection: null,
     trends: {
@@ -195,7 +219,7 @@ export const LIVE_DATA_SOURCES: DataSourceRow[] = [
     source: 'telemetry/latest: energy_kwh, rated_kwh, cycle_count',
   },
   { label: 'Operating state', status: 'unavailable', source: 'telemetry/latest: BMS state code' },
-  { label: 'Cell temperature spread', status: 'unavailable', source: BACKEND_REQUIREMENTS.racks.endpoint },
+  { label: 'Cell temperature spread (min / max)', status: 'live', source: 'telemetry/latest: raw_data.can, Rack Status 5' },
   { label: 'Daily charged / discharged energy', status: 'unavailable', source: 'GET /api/devices/:id/energy/daily' },
   { label: 'Protection and contactor state', status: 'unavailable', source: BACKEND_REQUIREMENTS.racks.endpoint },
   { label: 'Racks, modules, cells', status: 'unavailable', source: BACKEND_REQUIREMENTS.racks.endpoint },

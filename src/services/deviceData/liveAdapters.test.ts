@@ -94,6 +94,28 @@ test('live overview carries the API readings, converting power to kW', () => {
   assert.equal(data.system.systemVoltage, 51.2);
 });
 
+test('cell temperatures come from valid Rack Status 5 frames only', () => {
+  const frame = (valid: boolean, min: number, max: number) => ({
+    'Rack Status 5': { valid, signals: { min_cell_temp: min, max_cell_temp: max } },
+  });
+  const data = buildLiveOverview({
+    live: latest({ raw_data: { can: { 0: frame(true, 27.8, 30), 1: frame(false, -40, 999), 2: frame(true, 25, 31.5) } } }),
+    history: [],
+    now: NOW,
+    formatAge,
+    formatTime,
+  });
+  assert.deepEqual(data.cellTemperatures, { min: 25, max: 31.5, avg: null, hottestSource: 'Rack 2' });
+  const none = buildLiveOverview({
+    live: latest({ raw_data: { can: { 1: frame(false, -40, 999) } } }),
+    history: [],
+    now: NOW,
+    formatAge,
+    formatTime,
+  });
+  assert.equal(none.cellTemperatures, null);
+});
+
 test('live overview never fills sections the API does not report', () => {
   const data = buildLiveOverview({ live: latest(), history: [point(1_000)], now: NOW, formatAge, formatTime });
   assert.equal(data.fault, undefined, 'health is unknown, not "clear"');

@@ -74,8 +74,9 @@ export interface OverviewData {
   /** e.g. "1s interval" or "polled every 3 s". */
   sampleInterval: string;
   streaming: boolean;
-  /** Cell temperature spread; null when only a pack temperature exists. */
-  cellTemperatures: { max: number; min: number; avg: number; hottestSource: string | null } | null;
+  /** Cell temperature spread; null when only a pack temperature exists. avg is
+      null when the BMS reports only min and max (the live CAN data). */
+  cellTemperatures: { max: number; min: number; avg: number | null; hottestSource: string | null } | null;
   energyToday: { charged: number; discharged: number } | null;
   protection: { contactorClosed: boolean; insulation: number | null } | null;
   trends: {

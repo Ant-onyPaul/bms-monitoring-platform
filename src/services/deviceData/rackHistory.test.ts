@@ -50,11 +50,14 @@ test('out-of-range frames are left out and counted unless asked for', () => {
 });
 
 test('history puts every rack on one chart per measure, with gaps where a rack sent nothing', () => {
-  const soc = historyCharts(FRAMES, false, fmt).find((c) => c.id === 'soc:soc')!;
+  const charts = historyCharts(FRAMES, false, fmt);
+  assert.equal(charts.length, 11, 'one chart per measure, same as a rack view');
+  assert.equal(new Set(charts.map((c) => c.title)).size, charts.length, 'no measure twice');
+  const soc = charts.find((c) => c.id === 'soc')!;
   assert.deepEqual(soc.series.map((s) => s.name), ['Rack 1', 'Rack 2']);
   assert.deepEqual(soc.labels, ['09:20:56', '09:21:13', '09:21:43']);
   assert.deepEqual(soc.series[0].data, [100, 99, null]);
   assert.deepEqual(soc.series[1].data, [null, null, 95]);
-  const titles = historyCharts(FRAMES, false, fmt).map((c) => c.title);
-  assert.ok(titles.includes('Cell temperature · max cell'));
+  const temp = charts.find((c) => c.id === 'cell_temp')!;
+  assert.deepEqual(temp.series.map((s) => s.name), ['Rack 1 · min cell', 'Rack 1 · max cell', 'Rack 2 · min cell', 'Rack 2 · max cell']);
 });

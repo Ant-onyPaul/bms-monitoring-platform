@@ -8,8 +8,9 @@ import { rackName } from './canRacks.ts';
    frame, with its rack, message and decoded values) to chart series.
 
    Every value is per rack: the BMS sends no system-level message. So the Racks
-   tab plots one rack's measures over time, and the History tab plots each
-   measure with one line per rack.
+   tab plots one rack's measures over time, and the History tab plots the same
+   charts with every rack's lines together (e.g. Rack 1 min, Rack 1 max,
+   Rack 2 min, Rack 2 max on one cell-voltage chart).
 
    Points are the stored CAN messages (one per arrival, ~30 s apart while the
    dongle is sending). A rack that sent nothing at a point leaves a gap; nothing
@@ -126,24 +127,16 @@ export const RACK_CHARTS: ChartSpec[] = [
   },
 ];
 
-/** Every measure on its own (History tab), plotted with one line per rack. */
-export const HISTORY_METRICS: ChartSpec[] = RACK_CHARTS.flatMap((chart) =>
-  chart.series.map((s) => ({
-    id: `${chart.id}:${s.signal}`,
-    title: chart.series.length > 1 ? `${chart.title.replace(/, min \/ max$/, '')} · ${s.name.toLowerCase()}` : chart.title,
-    unit: chart.unit,
-    zeroLine: chart.zeroLine,
-    series: [s],
-  })),
-);
-
+/** Line colours in an order where each next line sits opposite the last on the
+    palette (green / violet, then amber / blue), so two racks, or a rack's min and
+    max, never share a similar colour. Red comes last: it reads as a fault. */
 export const SERIES_COLORS = [
   'var(--color-chart-ok)',
-  'var(--color-chart-info)',
   'var(--color-chart-violet)',
   'var(--color-chart-warn)',
-  'var(--color-chart-crit)',
+  'var(--color-chart-info)',
   'var(--color-chart-ink)',
+  'var(--color-chart-crit)',
 ];
 
 interface Index {
@@ -240,7 +233,7 @@ export function rackCharts(
   );
 }
 
-/** Each measure with one line per rack (History tab). */
+/** The Racks-tab charts with every rack's lines on the same chart (History tab). */
 export function historyCharts(
   frames: readonly RackHistoryFrame[],
   includeOutOfRange: boolean,
@@ -248,11 +241,18 @@ export function historyCharts(
 ): BuiltChart[] {
   const idx = indexFrames(frames);
   const racks = racksIn(frames);
-  return HISTORY_METRICS.map((spec) =>
+  return RACK_CHARTS.map((spec) =>
     build(
       idx,
       spec,
-      racks.map((rack) => ({ key: `r${rack}`, name: rackName(rack), rack, series: spec.series[0] })),
+      racks.flatMap((rack) =>
+        spec.series.map((s, i) => ({
+          key: `r${rack}s${i}`,
+          name: spec.series.length > 1 ? `${rackName(rack)} · ${s.name.toLowerCase()}` : rackName(rack),
+          rack,
+          series: s,
+        })),
+      ),
       includeOutOfRange,
       formatTime,
     ),

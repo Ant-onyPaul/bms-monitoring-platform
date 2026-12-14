@@ -8,8 +8,8 @@ import { IconComms } from '../icons';
 
    The BMS's own CAN messages as the LTE module forwarded them, decoded with
    IOT_CAN_Msg.xlsx (raw_data.can: rack → message → latest frame). Frames whose
-   values fall outside plausible ranges are listed but flagged, and the backend
-   does not use them for the battery readings above.
+   values fall outside plausible ranges are shown as received and flagged; they
+   raise an alert, and the backend leaves them out of the device totals.
    -------------------------------------------------------------------------- */
 
 export interface CanFrameState {
@@ -59,7 +59,7 @@ export function CanDataPanel({ can, receivedAt }: { can: CanState | null; receiv
       <div className="flex flex-col gap-5">
         {racks.map((rack) => (
           <div key={rack}>
-            <p className="label-technical mb-2">Rack {rack}</p>
+            <p className="label-technical mb-2">Rack {Number(rack) + 1} · CAN rack ID {rack}</p>
             <div className="overflow-x-auto">
               <table className="w-full text-[12.5px]">
                 <thead>
@@ -85,10 +85,13 @@ export function CanDataPanel({ can, receivedAt }: { can: CanState | null; receiv
                           )}
                         </td>
                         <td className="py-2 pr-4 data-technical whitespace-nowrap">{f.can_id}</td>
-                        <td className={`py-2 pr-4 ${f.valid ? 'text-ink-1' : 'text-ink-3'}`}>
+                        <td className="py-2 pr-4 text-ink-1">
                           {formatSignals(m, f.signals).join(' · ')}
                           {!f.valid && f.invalid.length > 0 && (
-                            <span className="block text-warn-ink">Not used: {f.invalid.map(label).join(', ')} outside plausible range</span>
+                            <span className="block text-warn-ink">
+                              Out of range: {[...new Set(f.invalid)].map(label).join(', ')}. Shown as received and raised as an
+                              alert; not used in the device totals.
+                            </span>
                           )}
                         </td>
                         <td className="py-2 pr-4 data-technical whitespace-nowrap">{f.data.toUpperCase().match(/../g)?.join(' ')}</td>

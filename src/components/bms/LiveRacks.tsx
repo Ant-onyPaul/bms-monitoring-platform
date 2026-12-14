@@ -9,7 +9,7 @@ import PageHeader from '../PageHeader';
 import { relativeTime } from '../tableCells';
 import { operatingStateLabel } from '../../types/bms.types';
 import type { CanRack, CanRackMessage, Extreme } from '../../services/deviceData/canRacks';
-import { formatLocation } from '../../services/deviceData/canRacks';
+import { formatLocation, outOfRangeText } from '../../services/deviceData/canRacks';
 import {
   IconRack,
   IconVoltage,
@@ -41,8 +41,9 @@ import {
    the contactor position and daily kWh are not in IOT_CAN_Msg.xlsx (lifetime
    Ah is shown instead), and there is no per-module data, so the module
    navigator is replaced by the rack's 21 protection flags and the CAN messages
-   behind every figure. A value the rack has not sent, or sent outside the range
-   checks, shows "—"; nothing is estimated.
+   behind every figure. A value the rack has not sent shows "—"; nothing is
+   estimated. A value outside its plausible range is shown as sent, highlighted,
+   and raised as an alert (it is still left out of the device totals).
    ========================================================================== */
 
 type RackStatus = 'Normal' | 'Warning' | 'Fault' | 'Not reported';
@@ -65,7 +66,7 @@ const RACK_STATUS_STYLE: Record<
     icon: IconWarning,
     text: 'text-ink-3',
     badge: 'neutral',
-    detail: 'No usable Rack Faults 1 message from this rack, so its health is not known.',
+    detail: 'No Rack Faults 1 message from this rack, so its health is not known.',
   },
 };
 
@@ -97,6 +98,8 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
   const StatusIcon = statusStyle.icon;
   const faults = rack.faults ?? [];
   const lead = faults.find((f) => f.severity === 'fault') ?? faults[0];
+  const bad = (key: string) => rack.outOfRange.includes(key);
+  const flag = (key: string) => (bad(key) ? { tone: 'warn' as const, hint: 'out of range' } : {});
 
   return (
     <div>
@@ -121,6 +124,24 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
         ))}
       </div>
 
+      {rack.rejected.length > 0 && (
+        <Panel tone="warn" className="mb-5">
+          <PanelHeader title={`${rack.name} · out-of-range data`} icon={IconWarning} meta={`${rack.rejected.length} of ${rack.messages.length} messages`} divided />
+          <p className="text-[12.5px] text-ink-2 leading-relaxed mb-3">
+            These values are outside the plausible range for their signal. They are shown below as received and
+            highlighted, raised as alerts, and left out of the device totals on the overview.
+          </p>
+          <ul className="space-y-1">
+            {rack.rejected.map((name) => (
+              <li key={name} className="text-[12.5px]">
+                <span className="font-medium text-warn-ink">{name}</span>
+                <span className="text-ink-2"> · {outOfRangeText(name, rack)}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
       {/* ---------------------------------------------- State & outputs */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-5">
         <Panel className="lg:col-span-5 flex flex-col">
@@ -140,6 +161,12 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
                 {status}
               </p>
               <p className="mt-1.5 text-[12px] text-ink-2 leading-relaxed">{statusStyle.detail}</p>
+              {rack.faults !== null && !rack.faultsValid && (
+                <p className="mt-1.5 text-[12px] text-warn-ink leading-relaxed">
+                  These flags came in a Rack Faults 1 message with out-of-range values, so they are shown but not
+                  counted in the device status.
+                </p>
+              )}
             </div>
           </div>
 
@@ -151,13 +178,17 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
               className="mb-5"
             />
           ) : (
-            <p className="mb-5 text-[12.5px] text-ink-3">Operating state not reported (no usable Rack Faults 1 message).</p>
+            <p className={`mb-5 text-[12.5px] ${rack.stateCode !== null ? 'text-warn-ink' : 'text-ink-3'}`}>
+              {rack.stateCode !== null
+                ? `Unknown state code ${rack.stateCode} (out of range: 0 idle, 1 charge, 2 discharge).`
+                : 'Operating state not reported (no Rack Faults 1 message).'}
+            </p>
           )}
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-4 mt-auto pt-4 border-t border-line">
             <div>
               <dt className="label-technical mb-1.5">Load voltage</dt>
-              <dd className="data-technical text-[15px] font-medium text-ink">
+              <dd className={`data-technical text-[15px] font-medium ${bad('load_voltage') ? 'text-warn-ink' : 'text-ink'}`}>
                 {fixed(rack.loadVoltage, 1)}
                 <span className="text-[11px] text-ink-4 ml-0.5">V</span>
               </dd>
@@ -197,7 +228,7 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
           {rack.faults === null ? (
             <div className="flex-1 flex flex-col justify-center py-2">
               <p className="text-[13px] text-ink-3">
-                No usable Rack Faults 1 message from {rack.name}, so its faults are not known.
+                No Rack Faults 1 message from {rack.name}, so its faults are not known.
               </p>
             </div>
           ) : lead ? (
@@ -255,7 +286,7 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
           <PanelHeader title={`${rack.name} · measurements`} icon={IconVoltage} meta="latest CAN values" divided />
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-line">
-          <MetricCell label="Rack voltage" value={fixed(rack.voltage, 1)} unit="V" icon={IconVoltage} />
+          <MetricCell label="Rack voltage" value={fixed(rack.voltage, 1)} unit="V" icon={IconVoltage} {...flag('pack_voltage')} />
           <MetricCell
             label="Rack current"
             value={fixed(rack.current, 1)}
@@ -263,7 +294,13 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
             icon={IconCurrent}
             hint={rack.state === null ? undefined : operatingStateLabel(rack.state)}
           />
-          <MetricCell label="Rack power" value={fixed(rack.powerKw, 2)} unit="kW" icon={IconPower} hint="voltage × current" />
+          <MetricCell
+            label="Rack power"
+            value={fixed(rack.powerKw, 2)}
+            unit="kW"
+            icon={IconPower}
+            {...(bad('pack_voltage') ? flag('pack_voltage') : { hint: 'voltage × current' })}
+          />
           <MetricCell label="Cycle count" value={rack.cycleCount === null ? '—' : rack.cycleCount} icon={IconCycle} />
           <MetricCell
             label="Rack SOC"
@@ -271,6 +308,7 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
             unit="%"
             icon={IconCharge}
             tone={rack.soc !== null && rack.soc < 20 ? 'warn' : 'default'}
+            {...flag('soc')}
           />
           <MetricCell
             label="Rack SOH"
@@ -278,6 +316,7 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
             unit="%"
             icon={IconHealth}
             tone={rack.soh !== null && rack.soh < 80 ? 'warn' : 'default'}
+            {...flag('soh')}
           />
           <MetricCell
             label="Lifetime charged"
@@ -285,6 +324,7 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
             unit="Ah"
             icon={IconEnergy}
             hint="cumulative, Rack Status 9"
+            {...flag('ah_charged')}
           />
           <MetricCell
             label="Lifetime discharged"
@@ -292,6 +332,7 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
             unit="Ah"
             icon={IconEnergy}
             hint="cumulative, Rack Status 9"
+            {...flag('ah_discharged')}
           />
         </div>
       </Panel>
@@ -342,7 +383,7 @@ function RackChip({ rack, selected, onSelect }: { rack: CanRack; selected: boole
       {rack.state !== null ? (
         <OperatingStateBadge state={rack.state} size="xs" />
       ) : (
-        <Badge tone="neutral" size="xs">{rack.rejected.length ? 'out of range' : 'no state'}</Badge>
+        <Badge tone={rack.rejected.length ? 'warn' : 'neutral'} size="xs">{rack.rejected.length ? 'out of range' : 'no state'}</Badge>
       )}
     </button>
   );
@@ -403,7 +444,7 @@ function LiveRackExtremes({ rack, className = '' }: { rack: CanRack; className?:
         <PanelHeader
           title={`${rack.name} · cell extremes`}
           icon={IconImbalance}
-          meta={`${reported} of 4 reported`}
+          meta={`${reported} of 4 reported${rows.some((r) => r.data?.outOfRange) ? ' · out-of-range values highlighted' : ''}`}
           divided
         />
       </div>
@@ -432,10 +473,10 @@ function LiveRackExtremes({ rack, className = '' }: { rack: CanRack; className?:
                     <span className="block data-technical text-[10.5px] text-ink-4 mt-1 ml-[21px]">{row.source}</span>
                   </th>
                   <td className="px-5 py-3.5 align-middle">
-                    {d ? <ExtremeValue value={d.min * row.scale} at={formatLocation(d.minAt, row.where)} unit={row.unit} dp={row.dp} /> : <NotReported />}
+                    {d ? <ExtremeValue value={d.min * row.scale} at={formatLocation(d.minAt, row.where)} unit={row.unit} dp={row.dp} bad={d.outOfRange} /> : <NotReported />}
                   </td>
                   <td className="px-5 py-3.5 align-middle">
-                    {d ? <ExtremeValue value={d.max * row.scale} at={formatLocation(d.maxAt, row.where)} unit={row.unit} dp={row.dp} /> : <NotReported />}
+                    {d ? <ExtremeValue value={d.max * row.scale} at={formatLocation(d.maxAt, row.where)} unit={row.unit} dp={row.dp} bad={d.outOfRange} /> : <NotReported />}
                   </td>
                   <td className="px-5 py-3.5 align-middle text-right">
                     {d ? (
@@ -462,14 +503,14 @@ function LiveRackExtremes({ rack, className = '' }: { rack: CanRack; className?:
   );
 }
 
-function ExtremeValue({ value, at, unit, dp }: { value: number; at: string; unit: string; dp: number }) {
+function ExtremeValue({ value, at, unit, dp, bad }: { value: number; at: string; unit: string; dp: number; bad: boolean }) {
   return (
     <span className="flex flex-col gap-1">
-      <span className="data-technical text-[15px] font-medium leading-none text-ink">
+      <span className={`data-technical text-[15px] font-medium leading-none ${bad ? 'text-warn-ink' : 'text-ink'}`}>
         {value.toFixed(dp)}
         <span className="text-[11px] text-ink-4 ml-0.5">{unit}</span>
       </span>
-      <span className="data-technical text-[11px] text-ink-4">{at}</span>
+      <span className="data-technical text-[11px] text-ink-4">{bad ? 'out of range' : at}</span>
     </span>
   );
 }
@@ -494,7 +535,7 @@ function ProtectionFlags({ rack, className = '' }: { rack: CanRack; className?: 
       </div>
       {rack.flags === null ? (
         <p className="px-5 pb-4 text-[12.5px] text-ink-3">
-          No usable Rack Faults 1 message from this rack, so its protection state is not known.
+          No Rack Faults 1 message from this rack, so its protection state is not known.
         </p>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-px bg-line">
@@ -536,6 +577,7 @@ function MessagesPanel({ rack }: { rack: CanRack }) {
             <tr className="border-b border-line">
               <th scope="col" className="text-left px-5 py-2"><span className="label-technical">Message</span></th>
               <th scope="col" className="text-left px-5 py-2"><span className="label-technical">CAN ID</span></th>
+              <th scope="col" className="text-left px-5 py-2"><span className="label-technical">Values</span></th>
               <th scope="col" className="text-left px-5 py-2"><span className="label-technical">Raw data</span></th>
               <th scope="col" className="text-left px-5 py-2"><span className="label-technical">Received</span></th>
               <th scope="col" className="text-right px-5 py-2"><span className="label-technical">Check</span></th>
@@ -546,6 +588,17 @@ function MessagesPanel({ rack }: { rack: CanRack }) {
               <tr key={m.name} className="border-b border-line last:border-b-0">
                 <td className="px-5 py-2.5 whitespace-nowrap text-ink">{m.name}</td>
                 <td className="px-5 py-2.5 data-technical whitespace-nowrap text-ink-2">{m.canId}</td>
+                <td className="px-5 py-2.5 text-ink-2 min-w-[260px]">
+                  {Object.entries(m.signals)
+                    .filter(([k, v]) => !k.endsWith('_index') && v !== false)
+                    .map(([k, v], i) => (
+                      <span key={k} className={m.invalid.includes(k) ? 'text-warn-ink font-medium' : undefined}>
+                        {i > 0 && ' · '}
+                        {k.replace(/_/g, ' ')}
+                        {v === true ? '' : ` ${v}`}
+                      </span>
+                    ))}
+                </td>
                 <td className="px-5 py-2.5 data-technical whitespace-nowrap text-ink-2">{m.data.toUpperCase().match(/../g)?.join(' ')}</td>
                 <td className="px-5 py-2.5 whitespace-nowrap text-ink-3">{m.receivedAt ? relativeTime(m.receivedAt) : '—'}</td>
                 <td className="px-5 py-2.5 text-right">
@@ -564,7 +617,8 @@ function MessagesPanel({ rack }: { rack: CanRack }) {
       </div>
       {rack.rejected.length > 0 && (
         <p className="px-5 py-3 border-t border-line text-[11.5px] text-ink-4 leading-relaxed">
-          Out-of-range messages are listed but not used anywhere on this screen (often a test pattern).
+          Highlighted values are outside the plausible range for their signal. They are shown as received and raised
+          as alerts, but not used in the device totals.
         </p>
       )}
     </Panel>

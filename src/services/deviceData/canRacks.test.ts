@@ -44,7 +44,7 @@ test('a rack carries its readings, state, extremes with locations, and lifetime 
   assert.equal(r0.powerKw, (1489 * 28) / 1000);
   assert.equal(r0.state, 0);
   assert.equal(r0.cycleCount, 678);
-  assert.deepEqual(r0.cellVoltage, { min: 2.567, max: 3.45, minAt: { bmu: 2, position: 0 }, maxAt: { bmu: 4, position: 0 } });
+  assert.deepEqual(r0.cellVoltage, { min: 2.567, max: 3.45, minAt: { bmu: 2, position: 0 }, maxAt: { bmu: 4, position: 0 }, outOfRange: false });
   assert.deepEqual(r0.temperature?.minAt, { bmu: 8, position: 0 });
   assert.equal(r0.cellSoc, null); // not sent
   assert.deepEqual([r0.ahCharged, r0.ahDischarged], [2340, 4567]);
@@ -65,11 +65,23 @@ test('a rack lists all 21 protection flags, on or off, and every message it sent
   assert.equal(canRacksFrom(live({ '2': { 'Rack Status 1': frame({ soc: 50 }) } }))[0].flags, null);
 });
 
-test('a message that failed the range checks is not used and is named', () => {
+test('an out-of-range message is shown as sent and flagged, not hidden', () => {
   const r1 = canRacksFrom(live(CAN))[1];
-  assert.equal(r1.soc, null);
+  assert.equal(r1.soc, 128);
+  assert.deepEqual(r1.outOfRange, ['soc']);
   assert.deepEqual(r1.rejected, ['Rack Status 1']);
   assert.deepEqual(r1.faults, []);
+  assert.equal(r1.faultsValid, true);
+});
+
+test('flags from an out-of-range Rack Faults 1 are shown but do not count toward the device fault', () => {
+  const can = { '0': { 'Rack Faults 1': { ...frame({ ...noFaults, fuse: true, state: 6 }, false), invalid: ['state'] } } };
+  const [r] = canRacksFrom(live(can));
+  assert.deepEqual(r.faults?.map((f) => f.key), ['fuse']);
+  assert.equal(r.faultsValid, false);
+  assert.equal(r.state, null);
+  assert.equal(r.stateCode, 6);
+  assert.equal(systemFaultFrom(live(can)), undefined);
 });
 
 test('alerts list every active fault per rack, faults before info', () => {
@@ -78,8 +90,10 @@ test('alerts list every active fault per rack, faults before info', () => {
     ['fault', 'Under-voltage'],
     ['fault', 'Charge over-temperature'],
     ['fault', 'Positive contactor welded'],
-    ['info', '1 CAN message failed the range checks'],
+    ['warning', 'Out-of-range data in Rack Status 1'],
   ]);
+  assert.equal(alerts[3].source, 'Rack 2 (CAN rack ID 1)');
+  assert.match(alerts[3].detail ?? '', /^soc 128 %/);
   assert.equal(alerts[0].source, 'Rack 1 (CAN rack ID 0)');
   assert.equal(alerts[0].time, 't:2026-12-09T09:25:12Z');
 });

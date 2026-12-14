@@ -64,6 +64,8 @@ export interface Extreme {
   max: number;
   minAt: CellLocation | null;
   maxAt: CellLocation | null;
+  /** The message failed the range checks for this measure (shown as sent, flagged). */
+  outOfRange: boolean;
 }
 
 export interface CanRackFault {
@@ -87,9 +89,17 @@ export interface CanRack {
   soh: number | null;
   loadVoltage: number | null;
   state: OperatingStateCode | null;
+  /** The state code as sent, including codes outside 0-2. */
+  stateCode: number | null;
   cycleCount: number | null;
-  /** Null when no usable Rack Faults 1 frame arrived: health unknown, not healthy. */
+  /** Null when no Rack Faults 1 frame arrived: health unknown, not healthy. */
   faults: CanRackFault[] | null;
+  /** False when the Rack Faults 1 frame failed the range checks: its flags are shown
+      but not counted in the device's own fault status. */
+  faultsValid: boolean;
+  /** Signal keys whose latest value is outside the plausible range. Values are
+      still shown as sent; these are flagged and raise an alert. */
+  outOfRange: string[];
   cellVoltage: Extreme | null;
   temperature: Extreme | null;
   cellSoc: Extreme | null;
@@ -100,7 +110,7 @@ export interface CanRack {
   flags: (CanRackFault & { active: boolean; bit: number })[] | null;
   /** Every CAN message this rack sent, as last received, in the sheet's order. */
   messages: CanRackMessage[];
-  /** Messages received but not used because a value failed the range checks. */
+  /** Messages whose latest frame failed the range checks. */
   rejected: string[];
 }
 
@@ -113,6 +123,8 @@ export interface CanRackMessage {
   valid: boolean;
   /** Signals that failed the range checks. */
   invalid: string[];
+  /** Decoded values, as sent. */
+  signals: Record<string, number | boolean>;
 }
 
 /** The 7 rack messages of IOT_CAN_Msg.xlsx, in its order. */
@@ -144,24 +156,50 @@ function canState(live: DeviceCurrentData | null): CanState {
   return can && typeof can === 'object' ? (can as CanState) : {};
 }
 
+/* Every value is shown as the BMS sent it. A frame that failed the backend's
+   range checks still supplies its values; they are flagged (outOfRange) and
+   raise an alert instead of being hidden. */
+
 function extreme(frame: CanFrame | undefined, key: string): Extreme | null {
-  if (!frame?.valid) return null;
+  if (!frame) return null;
   const s = frame.signals;
   const min = num(s[`min_${key}`]);
   const max = num(s[`max_${key}`]);
   if (min === null || max === null) return null;
-  return { min, max, minAt: location(s[`min_${key}_index`]), maxAt: location(s[`max_${key}_index`]) };
+  const bad = frame.valid ? [] : frame.invalid ?? [];
+  return {
+    min,
+    max,
+    minAt: location(s[`min_${key}_index`]),
+    maxAt: location(s[`max_${key}_index`]),
+    outOfRange: bad.includes(`min_${key}`) || bad.includes(`max_${key}`),
+  };
 }
 
 function faultsOf(frame: CanFrame | undefined): CanRackFault[] | null {
-  if (!frame?.valid) return null;
+  if (!frame) return null;
   return Object.keys(FAULT_INFO)
     .filter((key) => frame.signals[key] === true)
     .map((key) => ({ key, ...FAULT_INFO[key], severity: WARNINGS.has(key) ? 'warning' : 'fault' }));
 }
 
+const UNITS: Record<string, string> = {
+  pack_voltage: 'V', load_voltage: 'V', rack_current: 'A', soc: '%', soh: '%',
+  min_cell_voltage: 'V', max_cell_voltage: 'V', min_cell_temp: '°C', max_cell_temp: '°C',
+  ah_charged: 'Ah', ah_discharged: 'Ah',
+};
+
+/** "pack voltage 2338.8 V, soc 103 %" for a frame's out-of-range signals. */
+export function outOfRangeText(name: string, rack: CanRack): string {
+  const frame = rack.messages.find((m) => m.name === name);
+  if (!frame) return '';
+  return frame.invalid
+    .map((k) => `${k.replace(/_/g, ' ')} ${frame.signals[k] ?? '—'}${UNITS[k] ? ` ${UNITS[k]}` : ''}`)
+    .join(', ');
+}
+
 function flagsOf(frame: CanFrame | undefined): CanRack['flags'] {
-  if (!frame?.valid) return null;
+  if (!frame) return null;
   return Object.keys(FAULT_INFO).map((key, bit) => ({
     key,
     bit,
@@ -184,6 +222,7 @@ function messagesOf(m: Record<string, CanFrame | undefined>): CanRackMessage[] {
         receivedAt: f.time_utc ? utcIso(f.time_utc) : null,
         valid: Boolean(f.valid),
         invalid: Array.isArray(f.invalid) ? [...new Set(f.invalid)] : [],
+        signals: f.signals ?? {},
       };
     });
 }
@@ -196,14 +235,16 @@ export function canRacksFrom(live: DeviceCurrentData | null): CanRack[] {
     .sort((a, b) => Number(a) - Number(b))
     .map((id) => {
       const m = can[id] ?? {};
-      const ok = (name: string) => (m[name]?.valid ? m[name] : undefined);
-      const s1 = ok('Rack Status 1')?.signals ?? {};
-      const f1 = ok('Rack Faults 1');
-      const s9 = ok('Rack Status 9')?.signals ?? {};
+      const s1 = m['Rack Status 1']?.signals ?? {};
+      const f1 = m['Rack Faults 1'];
+      const s9 = m['Rack Status 9']?.signals ?? {};
       const voltage = num(s1.pack_voltage);
       const current = num(s1.rack_current);
       const state = num(f1?.signals.state);
       const times = Object.values(m).map((f) => f?.time_utc).filter(Boolean).sort();
+      const outOfRange = [
+        ...new Set(Object.values(m).flatMap((f) => (f && !f.valid && Array.isArray(f.invalid) ? f.invalid : []))),
+      ];
       return {
         canId: Number(id),
         name: rackName(id),
@@ -215,8 +256,11 @@ export function canRacksFrom(live: DeviceCurrentData | null): CanRack[] {
         soh: num(s1.soh),
         loadVoltage: num(s1.load_voltage),
         state: state === 0 || state === 1 || state === 2 ? state : null,
+        stateCode: state,
         cycleCount: num(f1?.signals.cycle_count),
         faults: faultsOf(f1),
+        faultsValid: Boolean(f1?.valid),
+        outOfRange,
         cellVoltage: extreme(m['Rack Status 4'], 'cell_voltage'),
         temperature: extreme(m['Rack Status 5'], 'cell_temp'),
         cellSoc: extreme(m['Rack Status 6'], 'cell_soc'),
@@ -243,17 +287,20 @@ export function canAlertsFrom(live: DeviceCurrentData | null, formatTime: (iso: 
         time: rack.updatedAt ? formatTime(rack.updatedAt) : '—',
         source: `${rack.name} (CAN rack ID ${rack.canId})`,
         code: f.key,
-        detail: `${f.detail} Active in the rack's latest Rack Faults 1 CAN message.`,
+        detail: rack.faultsValid
+          ? `${f.detail} Active in the rack's latest Rack Faults 1 CAN message.`
+          : `${f.detail} Set in a Rack Faults 1 message that also carried out-of-range values, so it is not counted in the device status.`,
       });
     }
-    if (rack.rejected.length) {
+    // Out-of-range data is shown as sent and raised here, one alert per message.
+    for (const m of rack.messages.filter((x) => !x.valid)) {
       alerts.push({
-        type: 'info',
-        message: `${rack.rejected.length} CAN message${rack.rejected.length === 1 ? '' : 's'} failed the range checks`,
-        time: rack.updatedAt ? formatTime(rack.updatedAt) : '—',
-        source: rack.name,
-        code: 'range_check',
-        detail: `${rack.rejected.join(', ')}: values outside plausible limits (often a test pattern), so they are not shown or used.`,
+        type: 'warning',
+        message: `Out-of-range data in ${m.name}`,
+        time: m.receivedAt ? formatTime(m.receivedAt) : '—',
+        source: `${rack.name} (CAN rack ID ${rack.canId})`,
+        code: m.canId,
+        detail: `${outOfRangeText(m.name, rack)}. Outside the plausible range for this signal; shown as received, not used in the device totals.`,
       });
     }
   }
@@ -264,7 +311,8 @@ export function canAlertsFrom(live: DeviceCurrentData | null, formatTime: (iso: 
 /** The overview's single fault: the first active one across racks, naming how many more there are.
     undefined when no rack sent a usable Rack Faults 1 frame (health not reported). */
 export function systemFaultFrom(live: DeviceCurrentData | null): BmsFault | null | undefined {
-  const racks = canRacksFrom(live).filter((r) => r.faults !== null);
+  // Only in-range Rack Faults 1 frames count toward the device's own fault status.
+  const racks = canRacksFrom(live).filter((r) => r.faults !== null && r.faultsValid);
   if (!racks.length) return undefined;
   const active = racks.flatMap((r) => (r.faults ?? []).map((f) => ({ rack: r, f })));
   if (!active.length) return null;

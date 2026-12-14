@@ -277,9 +277,15 @@ export function canRacksFrom(live: DeviceCurrentData | null): CanRack[] {
 }
 
 /** Active BMS faults on every rack as alert-log entries, faults before warnings. */
-export function canAlertsFrom(live: DeviceCurrentData | null, formatTime: (iso: string) => string): AlertItem[] {
+export function canAlertsFrom(
+  live: DeviceCurrentData | null,
+  formatTime: (iso: string) => string,
+  /** Link to the rack's view, from its CAN rack ID; omitted when not given. */
+  rackHref?: (canId: number) => string,
+): AlertItem[] {
   const alerts: AlertItem[] = [];
   for (const rack of canRacksFrom(live)) {
+    const link = rackHref ? { href: rackHref(rack.canId), hrefLabel: `Open ${rack.name}` } : {};
     for (const f of rack.faults ?? []) {
       alerts.push({
         type: f.severity,
@@ -287,6 +293,7 @@ export function canAlertsFrom(live: DeviceCurrentData | null, formatTime: (iso: 
         time: rack.updatedAt ? formatTime(rack.updatedAt) : '—',
         source: `${rack.name} (CAN rack ID ${rack.canId})`,
         code: f.key,
+        ...link,
         detail: rack.faultsValid
           ? `${f.detail} Active in the rack's latest Rack Faults 1 CAN message.`
           : `${f.detail} Set in a Rack Faults 1 message that also carried out-of-range values, so it is not counted in the device status.`,
@@ -300,6 +307,7 @@ export function canAlertsFrom(live: DeviceCurrentData | null, formatTime: (iso: 
         time: m.receivedAt ? formatTime(m.receivedAt) : '—',
         source: `${rack.name} (CAN rack ID ${rack.canId})`,
         code: m.canId,
+        ...link,
         detail: `${outOfRangeText(m.name, rack)}. Outside the plausible range for this signal; shown as received, not used in the device totals.`,
       });
     }

@@ -16,6 +16,8 @@ export interface NavAlert {
   title: string;
   context: string;
   time: string;
+  /** The device page that explains the alert (see alertLink). */
+  href?: string;
 }
 
 const TONE: Record<Overview['alerts'][number]['type'], NavAlertTone> = {
@@ -25,7 +27,11 @@ const TONE: Record<Overview['alerts'][number]['type'], NavAlertTone> = {
 };
 
 /** Overview alerts as bell entries, most severe first, newest first within a severity. */
-export function toNavAlerts(alerts: Overview['alerts'], formatAge: (iso: string) => string): NavAlert[] {
+export function toNavAlerts(
+  alerts: Overview['alerts'],
+  formatAge: (iso: string) => string,
+  role?: Role | null,
+): NavAlert[] {
   const rank: Record<NavAlertTone, number> = { crit: 0, warn: 1, info: 2 };
   return alerts
     .map((a, index) => ({
@@ -36,10 +42,28 @@ export function toNavAlerts(alerts: Overview['alerts'], formatAge: (iso: string)
         title: a.message,
         context: [a.source, a.code].filter(Boolean).join(' · '),
         time: formatAge(a.at),
+        href: alertLink(a, role)?.href,
       } satisfies NavAlert,
     }))
     .sort((x, y) => rank[x.alert.tone] - rank[y.alert.tone] || y.at - x.at)
     .map((entry) => entry.alert);
+}
+
+/** Where an overview alert is explained: its device's page, on the tab and rack it
+    names, under the signed-in role's routes. Null when the alert names no device. */
+export function alertLink(
+  alert: Pick<Overview['alerts'][number], 'device_id' | 'tab' | 'rack'>,
+  role: Role | null | undefined,
+): { href: string; label: string } | null {
+  if (!alert.device_id || !role) return null;
+  const tab = alert.tab ?? 'overview';
+  const params = new URLSearchParams({ tab });
+  const rack = typeof alert.rack === 'number' ? alert.rack : null;
+  if (rack !== null) params.set('rack', String(rack));
+  return {
+    href: `/${role}/devices/${encodeURIComponent(alert.device_id)}?${params}`,
+    label: rack !== null ? `Open Rack ${rack + 1}` : tab === 'overview' ? 'Open device' : `Open ${tab}`,
+  };
 }
 
 /** The bell's indicator: the most severe tone present, or null when nothing needs attention. */

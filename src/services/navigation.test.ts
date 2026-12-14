@@ -74,3 +74,17 @@ test('device shortcuts prefer the IMEI field, omit missing parts, and escape ids
   assert.equal(s.path, '/admin/devices/a%2Fb');
   assert.deepEqual(toDeviceShortcuts([], 'admin'), []);
 });
+
+test('an alert opens its device page on the tab and rack it names, under the role', async () => {
+  const { alertLink } = await import('./navigation.ts');
+  assert.deepEqual(alertLink({ device_id: 'd 1', tab: 'racks', rack: 1 }, 'vendor'), {
+    href: '/vendor/devices/d%201?tab=racks&rack=1',
+    label: 'Open Rack 2',
+  });
+  assert.deepEqual(alertLink({ device_id: 'd1', tab: 'overview', rack: null }, 'customer'), {
+    href: '/customer/devices/d1?tab=overview',
+    label: 'Open device',
+  });
+  assert.equal(alertLink({ tab: 'racks', rack: 0 }, 'admin'), null);
+  assert.equal(alertLink({ device_id: 'd1' }, null), null);
+});

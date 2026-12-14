@@ -92,7 +92,25 @@ export interface Overview {
     source: string;
     code: string;
     detail: string;
+    /** The device the alert belongs to, and the device-page tab and CAN rack ID
+        that explain it, so the dashboards can open it directly. */
+    device_id?: string;
+    tab?: 'overview' | 'racks' | 'history' | 'alerts';
+    rack?: number | null;
   }[];
+}
+
+/** One stored BMS CAN frame from /racks/history. */
+export interface RackHistoryFrame {
+  received_at: string;
+  time_utc: string | null;
+  /** CAN rack ID, 0-based. */
+  rack: number;
+  message: string;
+  can_id: string;
+  /** Passed the range checks. */
+  valid: boolean;
+  signals: Record<string, number | boolean>;
 }
 
 /** One row of /telemetry/history. Fields the device did not send are null. */

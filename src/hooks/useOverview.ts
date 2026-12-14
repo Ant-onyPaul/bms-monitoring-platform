@@ -4,6 +4,8 @@ import { relativeTime } from '../components/tableCells';
 import { Overview } from '../types/database.types';
 import { api } from '../lib/api';
 import { ONLINE_WINDOW_MS } from '../services/deviceData/liveAdapters';
+import { alertLink } from '../services/navigation';
+import { useAuth } from './useAuth';
 
 const REFRESH_MS = 15_000;
 const INGEST_STALE_MS = ONLINE_WINDOW_MS;
@@ -12,6 +14,7 @@ const INGEST_STALE_MS = ONLINE_WINDOW_MS;
 export function useOverview() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { profile } = useAuth();
 
   useEffect(() => {
     let alive = true;
@@ -46,6 +49,9 @@ export function useOverview() {
       source: a.source,
       code: a.code,
       detail: a.detail,
+      // Each alert opens its device page on the tab and rack that explain it.
+      href: alertLink(a, profile?.role)?.href,
+      hrefLabel: alertLink(a, profile?.role)?.label,
     })),
   };
 }

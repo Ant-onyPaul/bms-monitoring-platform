@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import RackSelector, { Rack } from './RackSelector';
 import { OperatingStateBadge, OperatingStatePanel } from './OperatingState';
 import { FaultInline } from './FaultBanner';
@@ -10,6 +10,9 @@ import { relativeTime } from '../tableCells';
 import { operatingStateLabel } from '../../types/bms.types';
 import type { CanRack, CanRackMessage, Extreme } from '../../services/deviceData/canRacks';
 import { formatLocation, outOfRangeText } from '../../services/deviceData/canRacks';
+import { rackCharts } from '../../services/deviceData/rackHistory';
+import type { RackHistoryFrame } from '../../types/database.types';
+import { OutOfRangeToggle, RackCharts } from './RackCharts';
 import {
   IconRack,
   IconVoltage,
@@ -72,15 +75,46 @@ const RACK_STATUS_STYLE: Record<
 
 const fixed = (v: number | null, dp: number) => (v === null ? '—' : v.toFixed(dp));
 
-export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabel?: string }) {
+export interface LiveRacksProps {
+  racks: CanRack[];
+  deviceLabel?: string;
+  /** Stored CAN frames of every rack, for the selected rack's trends. */
+  history?: readonly RackHistoryFrame[];
+  /** CAN rack ID to show (from the page URL, so alerts can link to a rack). */
+  selectedRack?: number | null;
+  onSelectRack?: (canId: number) => void;
+  formatTime?: (iso: string) => string;
+}
+
+const defaultTime = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function LiveRacks({
+  racks,
+  deviceLabel,
+  history = [],
+  selectedRack,
+  onSelectRack,
+  formatTime = defaultTime,
+}: LiveRacksProps) {
   const options: Rack[] = racks.map((r) => ({
     id: String(r.canId),
     name: r.name,
     meta: r.state === null ? 'state not reported' : operatingStateLabel(r.state),
   }));
-  const [selectedId, setSelectedId] = useState(options[0]?.id);
+  const [localId, setLocalId] = useState(options[0]?.id);
+  const selectedId = selectedRack !== undefined && selectedRack !== null ? String(selectedRack) : localId;
+  const setSelectedId = (id: string) => {
+    setLocalId(id);
+    onSelectRack?.(Number(id));
+  };
   const rack = racks.find((r) => String(r.canId) === selectedId) ?? racks[0];
   const selectedOption = options.find((o) => o.id === selectedId) ?? options[0];
+  const [showOutOfRange, setShowOutOfRange] = useState(false);
+  const charts = useMemo(
+    () => (rack ? rackCharts(history, rack.canId, showOutOfRange, formatTime) : []),
+    [history, rack, showOutOfRange, formatTime],
+  );
 
   if (!rack) {
     return (
@@ -339,6 +373,20 @@ export function LiveRacks({ racks, deviceLabel }: { racks: CanRack[]; deviceLabe
 
       {/* ---------------------------------------------- Cell extremes */}
       <LiveRackExtremes rack={rack} className="mb-5" />
+
+      {/* ---------------------------------------------- Trends: this rack's stored CAN messages */}
+      <div className="mb-5">
+        <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
+          <div>
+            <p className="label-technical">{rack.name} · trends</p>
+            <p className="mt-1 text-[12px] text-ink-3">
+              Every stored CAN message from this rack, oldest to newest. Gaps are times the rack sent nothing.
+            </p>
+          </div>
+          <OutOfRangeToggle checked={showOutOfRange} onChange={setShowOutOfRange} />
+        </div>
+        <RackCharts charts={charts} emptyMessage={`${rack.name} has not sent this measure yet.`} />
+      </div>
 
       {/* ---------------------------------------------- Protection flags */}
       <ProtectionFlags rack={rack} className="mb-5" />

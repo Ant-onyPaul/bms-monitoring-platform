@@ -1,5 +1,5 @@
 import { api } from '../../lib/api';
-import type { Device, TelemetryPoint } from '../../types/database.types';
+import type { Device, RackHistoryFrame, TelemetryPoint } from '../../types/database.types';
 
 /* =============================================================================
    API source — every request the device workspace makes.
@@ -21,5 +21,11 @@ export const getDevice = (id: string) => api<Device>(`/api/devices/${encodeURICo
 
 export const getTelemetryHistory = (id: string, limit = HISTORY_POINTS) =>
   api<TelemetryPoint[]>(`/api/devices/${encodeURIComponent(id)}/telemetry/history?limit=${limit}`);
+
+/** Stored BMS CAN messages to read rack history from (each carries up to 7 frames per rack). */
+export const RACK_HISTORY_MESSAGES = 500;
+
+export const getRackHistory = (id: string, limit = RACK_HISTORY_MESSAGES) =>
+  api<RackHistoryFrame[]>(`/api/devices/${encodeURIComponent(id)}/racks/history?limit=${limit}`);
 
 // telemetry/latest is polled by hooks/useDeviceRealtime.ts.

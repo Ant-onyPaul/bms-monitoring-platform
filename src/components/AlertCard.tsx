@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { Panel, PanelHeader } from './ui/Panel';
 import { Badge, Tone } from './ui/Badge';
-import { IconWarning, IconFault, IconInfo, IconChevronDown, IconCheckCircle } from './icons';
+import { IconWarning, IconFault, IconInfo, IconChevronDown, IconCheckCircle, IconArrowRight } from './icons';
 
 /* -----------------------------------------------------------------------------
    AlertCard
@@ -25,6 +26,11 @@ export interface AlertItem {
   code?: string;
   /** Longer explanation revealed on expansion. */
   detail?: string;
+  /** Where the alert is explained: the device page, its tab and rack. Opened by
+      the row's link or by double-clicking the row. */
+  href?: string;
+  /** Link text, e.g. "Open Rack 2". */
+  hrefLabel?: string;
 }
 
 const SEVERITY: Record<
@@ -74,6 +80,7 @@ export default function AlertCard({
   className = '',
 }: AlertCardProps) {
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  const navigate = useNavigate();
 
   const activeCount = alerts.filter((a) => a.type?.toLowerCase() !== 'info').length;
 
@@ -115,6 +122,8 @@ export default function AlertCard({
                   tabIndex={canExpand ? 0 : undefined}
                   aria-expanded={canExpand ? isExpanded : undefined}
                   onClick={() => canExpand && setExpandedIndex(isExpanded ? null : index)}
+                  onDoubleClick={() => alert.href && navigate(alert.href)}
+                  title={alert.href ? 'Double-click to open' : undefined}
                   onKeyDown={(e) => {
                     if (canExpand && (e.key === 'Enter' || e.key === ' ')) {
                       e.preventDefault();
@@ -153,10 +162,20 @@ export default function AlertCard({
                             {alert.code}
                           </span>
                         )}
+                        {alert.href && (
+                          <Link
+                            to={alert.href}
+                            onClick={(e) => e.stopPropagation()}
+                            className="ml-auto inline-flex items-center gap-1 shrink-0 text-[11.5px] font-medium text-brand hover:underline"
+                          >
+                            {alert.hrefLabel ?? 'Open'}
+                            <IconArrowRight size={11} />
+                          </Link>
+                        )}
                         {canExpand && (
                           <IconChevronDown
                             size={13}
-                            className={`ml-auto shrink-0 text-ink-4 transition-transform duration-200
+                            className={`${alert.href ? '' : 'ml-auto'} shrink-0 text-ink-4 transition-transform duration-200
                               [transition-timing-function:var(--ease-precise)]
                               ${isExpanded ? 'rotate-180' : ''}`}
                           />

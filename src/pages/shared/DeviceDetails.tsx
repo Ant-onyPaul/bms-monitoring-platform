@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import DashboardLayout from '../../components/DashboardLayout';
 import StatusBadge from '../../components/StatusBadge';
 import Tabs from '../../components/ui/Tabs';
@@ -10,8 +10,9 @@ import { relativeTime } from '../../components/tableCells';
 import DeviceLocation from '../../components/bms/DeviceLocation';
 import { BmsOverview } from '../../components/bms/BmsOverview';
 import { LteModulePanel } from '../../components/bms/LteModulePanel';
-import { CanDataPanel } from '../../components/bms/CanDataPanel';
 import { LiveRacks } from '../../components/bms/LiveRacks';
+import { LiveRackHistory } from '../../components/bms/LiveRackHistory';
+import { LiveDeviceOverview } from '../../components/bms/LiveDeviceOverview';
 import { canAlertsFrom, canRacksFrom } from '../../services/deviceData/canRacks';
 import { RackOverview } from '../../components/bms/RackOverview';
 import { ModuleOverview } from '../../components/bms/ModuleOverview';
@@ -24,13 +25,7 @@ import { FaultBanner } from '../../components/bms/FaultBanner';
 import { OperatingStateBadge } from '../../components/bms/OperatingState';
 import { useDeviceWorkspace } from '../../services/deviceData/useDeviceWorkspace';
 import { DEMO_MODE } from '../../services/deviceData/demoMode';
-import {
-  BACKEND_REQUIREMENTS,
-  LIVE_SECTIONS,
-  buildLiveHistory,
-  buildLiveOverview,
-  isStreaming,
-} from '../../services/deviceData/liveAdapters';
+import { BACKEND_REQUIREMENTS, LIVE_SECTIONS, isStreaming } from '../../services/deviceData/liveAdapters';
 import type { HistoryRangeId, SectionId } from '../../services/deviceData/types';
 import {
   IconArrowLeft,
@@ -110,18 +105,27 @@ const UNAVAILABLE_COPY: Record<'racks' | 'modules' | 'cells' | 'alerts', { title
   },
 };
 
-const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
 const fixed = (value: number | null | undefined, digits = 1) =>
   value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(digits);
 
 export default function DeviceDetails() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { device, deviceError, live, history } = useDeviceWorkspace(id);
+  const { device, deviceError, live, rackHistory } = useDeviceWorkspace(id);
 
-  const [activeTab, setActiveTab] = useState<SectionId>('overview');
+  /* The tab and rack live in the URL (?tab=racks&rack=1), so an alert on any
+     dashboard can open this page on the view that explains it. */
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get('tab');
+  const activeTab: SectionId = TABS.some((t) => t.id === tabParam) ? (tabParam as SectionId) : 'overview';
+  const rackParam = params.get('rack');
+  const selectedRack = rackParam !== null && /^\d+$/.test(rackParam) ? Number(rackParam) : null;
+  const setActiveTab = (tab: SectionId, rack: number | null = null) => {
+    const next = new URLSearchParams();
+    if (tab !== 'overview') next.set('tab', tab);
+    if (rack !== null) next.set('rack', String(rack));
+    setParams(next, { replace: tab === activeTab });
+  };
   const [selectedModuleId, setSelectedModuleId] = useState<string | undefined>();
   const [preview, setPreview] = useState(false);
   const [demo, setDemo] = useState<DemoSource | null>(null);
@@ -147,11 +151,7 @@ export default function DeviceDetails() {
     setActiveTab('cells');
   };
 
-  const liveOverview = useMemo(
-    () => buildLiveOverview({ live, history, now: Date.now(), formatAge: relativeTime, formatTime: timeLabel }),
-    [live, history],
-  );
-  const liveHistory = useMemo(() => buildLiveHistory(history, timeLabel), [history]);
+  const liveRacks = useMemo(() => canRacksFrom(live), [live]);
 
   const deviceKey = device?.id ?? id;
   const demoRacks = useMemo(() => (demo ? demo.buildDemoRacks(deviceKey) : null), [demo, deviceKey]);
@@ -230,29 +230,44 @@ export default function DeviceDetails() {
     if (activeTab === 'overview' && LIVE_SECTIONS.overview) {
       return device ? (
         <>
-          <LteModulePanel
-            lte={live?.raw_data?.lte ?? null}
-            info={live?.raw_data?.device_info ?? null}
-            canFrames={live?.raw_data?.can_frames?.length ?? 0}
-            canReceivedAt={live?.raw_data?.can_received_at ?? null}
+          <LiveDeviceOverview
+            device={device}
+            racks={liveRacks}
+            lastSeen={lastSeen}
+            streaming={streaming}
+            onOpenRack={(rack) => setActiveTab('racks', rack)}
           />
-          <BmsOverview data={liveOverview} device={device} />
-          <CanDataPanel can={live?.raw_data?.can ?? null} receivedAt={live?.raw_data?.can_received_at ?? null} />
+          <div className="mt-5">
+            <LteModulePanel
+              lte={live?.raw_data?.lte ?? null}
+              info={live?.raw_data?.device_info ?? null}
+              canFrames={live?.raw_data?.can_frames?.length ?? 0}
+              canReceivedAt={live?.raw_data?.can_received_at ?? null}
+            />
+          </div>
         </>
       ) : (
         <p className="text-[13px] text-ink-3">Loading device…</p>
       );
     }
     if (activeTab === 'history' && LIVE_SECTIONS.history) {
-      return <BmsHistory data={liveHistory} deviceLabel={deviceLabel} />;
+      return <LiveRackHistory frames={rackHistory} deviceLabel={deviceLabel} />;
     }
     if (activeTab === 'racks' && LIVE_SECTIONS.racks) {
-      return <LiveRacks racks={canRacksFrom(live)} deviceLabel={deviceLabel} />;
+      return (
+        <LiveRacks
+          racks={liveRacks}
+          deviceLabel={deviceLabel}
+          history={rackHistory}
+          selectedRack={selectedRack}
+          onSelectRack={(rack) => setActiveTab('racks', rack)}
+        />
+      );
     }
     if (activeTab === 'alerts' && LIVE_SECTIONS.alerts) {
       return (
         <BmsAlerts
-          alerts={canAlertsFrom(live, (iso) => new Date(iso).toLocaleString('en-GB'))}
+          alerts={canAlertsFrom(live, (iso) => new Date(iso).toLocaleString('en-GB'), (rack) => `?tab=racks&rack=${rack}`)}
           deviceLabel={deviceLabel}
           description={`BMS faults active now on each rack of ${deviceLabel ?? 'this device'}, from the latest Rack Faults 1 CAN message. A fault leaves this list when the BMS clears it.`}
         />
@@ -337,9 +352,28 @@ export default function DeviceDetails() {
               className="shrink-0 rounded-[10px] border border-line bg-line shadow-[var(--shadow-e1)]
                 overflow-hidden grid grid-cols-2 sm:grid-cols-4 gap-px"
             >
-              <SummaryCell label="State of charge" value={fixed(demoHeader ? demoHeader.soc : live?.soc)} unit="%" />
-              <SummaryCell label="State of health" value={fixed(demoHeader ? demoHeader.soh : live?.soh)} unit="%" />
-              <SummaryCell label="Battery voltage" value={fixed(demoHeader ? demoHeader.voltage : live?.voltage)} unit="V" />
+              {demoHeader ? (
+                <>
+                  <SummaryCell label="State of charge" value={fixed(demoHeader.soc)} unit="%" />
+                  <SummaryCell label="State of health" value={fixed(demoHeader.soh)} unit="%" />
+                  <SummaryCell label="Battery voltage" value={fixed(demoHeader.voltage)} unit="V" />
+                </>
+              ) : (
+                <>
+                  {/* Live: the BMS reports per rack only, so the header counts racks, not system values. */}
+                  <SummaryCell label="Racks" value={String(liveRacks.length)} unit="reported" />
+                  <SummaryCell
+                    label="Racks in fault"
+                    value={String(liveRacks.filter((r) => r.faultsValid && r.faults?.some((f) => f.severity === 'fault')).length)}
+                    unit={`of ${liveRacks.length}`}
+                  />
+                  <SummaryCell
+                    label="Last BMS data"
+                    value={live?.raw_data?.can_received_at ? relativeTime(live.raw_data.can_received_at) : '—'}
+                    unit=""
+                  />
+                </>
+              )}
               <div className="bg-surface px-4 py-3 flex flex-col justify-center gap-1.5 min-w-[110px]">
                 <span className="label-technical">Telemetry</span>
                 <span className="flex items-center gap-2">

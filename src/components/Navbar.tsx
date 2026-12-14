@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../lib/api';
-import { Overview } from '../types/database.types';
+import { Overview, Role } from '../types/database.types';
 import { NavAlert, NavAlertTone, alertIndicator, toNavAlerts } from '../services/navigation';
 import { relativeTime } from './tableCells';
 import CommandPalette from './CommandPalette';
@@ -47,7 +47,7 @@ const ALERT_ICON: Record<NavAlertTone, typeof IconInfo> = {
 /* Alerts come from /api/overview — the same, role-scoped feed as the
    dashboards' alert panels. Loaded with the page and refreshed each time the
    bell is opened. */
-function useNavAlerts(enabled: boolean) {
+function useNavAlerts(enabled: boolean, role: Role | null | undefined) {
   const [alerts, setAlerts] = useState<NavAlert[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -55,11 +55,11 @@ function useNavAlerts(enabled: boolean) {
     if (!enabled) return;
     api<Overview>('/api/overview')
       .then((overview) => {
-        setAlerts(toNavAlerts(overview.alerts ?? [], (iso) => relativeTime(iso)));
+        setAlerts(toNavAlerts(overview.alerts ?? [], (iso) => relativeTime(iso), role));
         setFailed(false);
       })
       .catch(() => setFailed(true));
-  }, [enabled]);
+  }, [enabled, role]);
 
   useEffect(refresh, [refresh]);
   return { alerts, failed, refresh };
@@ -67,6 +67,7 @@ function useNavAlerts(enabled: boolean) {
 
 export default function Navbar({ toggleSidebar }: any) {
   const location = useLocation();
+  const navigate = useNavigate();
   const { profile, signOut } = useAuth();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -74,7 +75,7 @@ export default function Navbar({ toggleSidebar }: any) {
   const [userOpen, setUserOpen] = useState(false);
 
   const notificationsRef = useRef<HTMLDivElement>(null);
-  const { alerts, failed: alertsFailed, refresh: refreshAlerts } = useNavAlerts(Boolean(profile));
+  const { alerts, failed: alertsFailed, refresh: refreshAlerts } = useNavAlerts(Boolean(profile), profile?.role);
   const indicator = alertIndicator(alerts);
   const userRef = useRef<HTMLDivElement>(null);
 
@@ -269,7 +270,23 @@ export default function Navbar({ toggleSidebar }: any) {
                           : 'text-info';
                     return (
                       <li key={item.id}>
-                        <div className="flex items-start gap-3 px-4 py-3 hover:bg-veil-1 transition-colors">
+                        <div
+                          role={item.href ? 'button' : undefined}
+                          tabIndex={item.href ? 0 : undefined}
+                          onClick={() => {
+                            if (!item.href) return;
+                            setNotificationsOpen(false);
+                            navigate(item.href);
+                          }}
+                          onKeyDown={(e) => {
+                            if (item.href && (e.key === 'Enter' || e.key === ' ')) {
+                              e.preventDefault();
+                              setNotificationsOpen(false);
+                              navigate(item.href);
+                            }
+                          }}
+                          className={`flex items-start gap-3 px-4 py-3 hover:bg-veil-1 transition-colors ${item.href ? 'cursor-pointer' : ''}`}
+                        >
                           <Icon size={15} className={`${iconTone} shrink-0 mt-0.5`} />
                           <div className="min-w-0 flex-1">
                             <p className="text-[13px] font-medium text-ink leading-snug">

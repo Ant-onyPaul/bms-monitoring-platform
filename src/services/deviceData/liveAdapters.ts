@@ -1,6 +1,7 @@
 import type { DeviceCurrentData, TelemetryPoint } from '../../types/database.types';
 import type { SeriesPoint } from '../../types/bms.types';
 import type { DataSourceRow, HistoryData, OverviewData, SectionId } from './types.ts';
+import { rackName, systemFaultFrom } from './canRacks.ts';
 
 /* =============================================================================
    Live adapters
@@ -85,7 +86,7 @@ export function cellTemperaturesFrom(live: DeviceCurrentData | null): OverviewDa
     }
   }
   if (!result) return null;
-  return { min: result.min, max: result.max, avg: null, hottestSource: `Rack ${result.hottestRack}` };
+  return { min: result.min, max: result.max, avg: null, hottestSource: rackName(result.hottestRack) };
 }
 
 const TRAILING = 8;
@@ -106,6 +107,12 @@ export function buildLiveOverview({ live, history, now, formatAge, formatTime }:
   const voltage = seriesFrom(rows, 'voltage', formatTime);
   const current = seriesFrom(rows, 'current', formatTime);
   const powerKw = seriesFrom(rows, 'power', formatTime, (w) => w / 1000);
+  // Device-level figures are combined from every reporting rack by the backend
+  // (capture/can_signals.py system_readings): mean voltage/SOC/SOH, summed
+  // current and power, hottest rack's temperature, any rack's fault.
+  const raw = live?.raw_data ?? {};
+  const bmsState = raw.bms_state;
+  const reporting: string[] = Array.isArray(raw.racks_reporting) ? raw.racks_reporting : [];
 
   return {
     provenance: 'live',
@@ -117,13 +124,17 @@ export function buildLiveOverview({ live, history, now, formatAge, formatTime }:
       soh: finite(live?.soh),
       energyKwh: null,
       ratedKwh: null,
-      cycleCount: null,
+      cycleCount: finite(raw.bms_cycle_count),
       packTemperature: finite(live?.temperature),
     },
-    state: null,
-    fault: undefined,
+    state: bmsState === 0 || bmsState === 1 || bmsState === 2 ? bmsState : null,
+    fault: systemFaultFrom(live),
     facts: [
       { label: 'Last message', value: formatAge(live?.received_at ?? null) },
+      ...(reporting.length
+        ? [{ label: 'Racks reporting', value: reporting.map(rackName).join(', ') }]
+        : []),
+      ...(reporting.length > 1 && bmsState === null ? [{ label: 'Rack states', value: 'Mixed' }] : []),
       { label: 'Stored samples', value: String(rows.length) },
     ],
     sampleInterval: LIVE_SAMPLE_LABEL,
@@ -134,7 +145,7 @@ export function buildLiveOverview({ live, history, now, formatAge, formatTime }:
     trends: {
       soc,
       temperature,
-      temperatureKind: 'pack',
+      temperatureKind: 'max-cell',
       voltage: tail(voltage),
       current: tail(current),
       powerKw: tail(powerKw),
@@ -180,10 +191,10 @@ export function buildLiveHistory(
 export const LIVE_SECTIONS: Record<SectionId, boolean> = {
   overview: true,
   history: true,
-  racks: false,
+  racks: true,
   modules: false,
   cells: false,
-  alerts: false,
+  alerts: true,
 };
 
 /** What each unavailable section needs from the backend. Endpoint names are proposals. */
@@ -208,22 +219,27 @@ export const BACKEND_REQUIREMENTS: Record<'racks' | 'modules' | 'cells' | 'alert
 };
 
 export const LIVE_DATA_SOURCES: DataSourceRow[] = [
-  { label: 'Pack voltage, current, power', status: 'live', source: 'GET /api/devices/:id/telemetry/latest' },
-  { label: 'State of charge, state of health', status: 'live', source: 'GET /api/devices/:id/telemetry/latest' },
-  { label: 'Pack temperature', status: 'live', source: 'GET /api/devices/:id/telemetry/latest' },
+  {
+    label: 'Voltage, current, power',
+    status: 'live',
+    source: 'telemetry/latest',
+    note: 'All reporting racks: mean voltage, summed current and power.',
+  },
+  { label: 'State of charge, state of health', status: 'live', source: 'telemetry/latest', note: 'Mean of the reporting racks.' },
+  { label: 'Max cell temperature', status: 'live', source: 'telemetry/latest', note: 'Hottest rack.' },
   { label: 'Trends and stored intervals', status: 'live', source: 'GET /api/devices/:id/telemetry/history' },
   { label: 'Name, IMEI, customer, location text', status: 'live', source: 'GET /api/devices/:id' },
-  {
-    label: 'Battery energy, rated capacity, cycle count',
-    status: 'unavailable',
-    source: 'telemetry/latest: energy_kwh, rated_kwh, cycle_count',
-  },
-  { label: 'Operating state', status: 'unavailable', source: 'telemetry/latest: BMS state code' },
+  { label: 'Battery energy, rated capacity', status: 'unavailable', source: 'telemetry/latest: energy_kwh, rated_kwh' },
+  { label: 'Cycle count', status: 'live', source: 'raw_data.bms_cycle_count (highest rack)' },
+  { label: 'Operating state', status: 'live', source: 'raw_data.bms_state (Rack Faults 1)' },
+  { label: 'BMS faults, per rack', status: 'live', source: 'raw_data.can, Rack Faults 1' },
   { label: 'Cell temperature spread (min / max)', status: 'live', source: 'telemetry/latest: raw_data.can, Rack Status 5' },
   { label: 'Daily charged / discharged energy', status: 'unavailable', source: 'GET /api/devices/:id/energy/daily' },
   { label: 'Protection and contactor state', status: 'unavailable', source: BACKEND_REQUIREMENTS.racks.endpoint },
-  { label: 'Racks, modules, cells', status: 'unavailable', source: BACKEND_REQUIREMENTS.racks.endpoint },
-  { label: 'Alerts and events', status: 'unavailable', source: BACKEND_REQUIREMENTS.alerts.endpoint },
+  { label: 'Racks: readings, state, faults, cell extremes', status: 'live', source: 'raw_data.can (all 7 CAN messages)' },
+  { label: 'Modules, individual cells', status: 'unavailable', source: 'Not in the BMS CAN messages' },
+  { label: 'Alerts: active BMS faults', status: 'live', source: 'raw_data.can, Rack Faults 1' },
+  { label: 'Alert history (raised / cleared times)', status: 'unavailable', source: BACKEND_REQUIREMENTS.alerts.endpoint },
   {
     label: 'Coordinates and geofence',
     status: 'unavailable',

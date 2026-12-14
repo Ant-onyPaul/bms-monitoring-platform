@@ -11,6 +11,8 @@ import DeviceLocation from '../../components/bms/DeviceLocation';
 import { BmsOverview } from '../../components/bms/BmsOverview';
 import { LteModulePanel } from '../../components/bms/LteModulePanel';
 import { CanDataPanel } from '../../components/bms/CanDataPanel';
+import { LiveRacks } from '../../components/bms/LiveRacks';
+import { canAlertsFrom, canRacksFrom } from '../../services/deviceData/canRacks';
 import { RackOverview } from '../../components/bms/RackOverview';
 import { ModuleOverview } from '../../components/bms/ModuleOverview';
 import { CellOverview } from '../../components/bms/CellOverview';
@@ -93,12 +95,12 @@ const UNAVAILABLE_COPY: Record<'racks' | 'modules' | 'cells' | 'alerts', { title
   },
   modules: {
     title: 'Module data is not available yet',
-    message: 'Modules are listed per rack, so this view needs the same rack data as the Racks tab.',
+    message: 'The BMS CAN messages report each rack and its extreme cells (see Racks), but not every module. This view needs per-module data from the BMS.',
     icon: IconModule,
   },
   cells: {
     title: 'Cell data is not available yet',
-    message: 'Per-cell voltages, balancing state and module probe temperatures appear here once the backend provides them.',
+    message: 'The BMS CAN messages carry only the lowest and highest cell of each rack (see Racks). Every cell voltage and probe temperature needs further messages from the BMS.',
     icon: IconCellGrid,
   },
   alerts: {
@@ -243,6 +245,18 @@ export default function DeviceDetails() {
     }
     if (activeTab === 'history' && LIVE_SECTIONS.history) {
       return <BmsHistory data={liveHistory} deviceLabel={deviceLabel} />;
+    }
+    if (activeTab === 'racks' && LIVE_SECTIONS.racks) {
+      return <LiveRacks racks={canRacksFrom(live)} deviceLabel={deviceLabel} />;
+    }
+    if (activeTab === 'alerts' && LIVE_SECTIONS.alerts) {
+      return (
+        <BmsAlerts
+          alerts={canAlertsFrom(live, (iso) => new Date(iso).toLocaleString('en-GB'))}
+          deviceLabel={deviceLabel}
+          description={`BMS faults active now on each rack of ${deviceLabel ?? 'this device'}, from the latest Rack Faults 1 CAN message. A fault leaves this list when the BMS clears it.`}
+        />
+      );
     }
     const key = activeTab as keyof typeof UNAVAILABLE_COPY;
     const copy = UNAVAILABLE_COPY[key];

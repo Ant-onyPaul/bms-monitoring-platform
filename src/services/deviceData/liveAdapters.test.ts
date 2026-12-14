@@ -105,7 +105,7 @@ test('cell temperatures come from valid Rack Status 5 frames only', () => {
     formatAge,
     formatTime,
   });
-  assert.deepEqual(data.cellTemperatures, { min: 25, max: 31.5, avg: null, hottestSource: 'Rack 2' });
+  assert.deepEqual(data.cellTemperatures, { min: 25, max: 31.5, avg: null, hottestSource: 'Rack 3' }); // CAN rack ID 2, counted from 1
   const none = buildLiveOverview({
     live: latest({ raw_data: { can: { 1: frame(false, -40, 999) } } }),
     history: [],
@@ -128,7 +128,8 @@ test('live overview never fills sections the API does not report', () => {
   assert.equal(data.system.configuration, null);
   assert.equal(data.system.ratedKwh, null);
   assert.equal(data.system.siting, null);
-  assert.equal(data.trends.temperatureKind, 'pack');
+  assert.equal(data.trends.temperatureKind, 'max-cell');
+  assert.equal(data.readings.cycleCount, null);
   assert.ok(data.system.dataSources.every((row) => row.status !== 'demo'));
 });
 
@@ -176,14 +177,39 @@ test('live history maps stored messages and has no rack series', () => {
   assert.doesNotMatch(data.currentCaption, /Positive values are discharge/);
 });
 
-test('only overview and history have live data; the rest name a backend requirement', () => {
+test('live overview takes state, cycles, racks and faults from the combined CAN state', () => {
+  const faults = (over: Record<string, boolean> = {}) => ({
+    'Rack Faults 1': { valid: true, time_utc: '2026-11-02 11:59:00', signals: { state: 2, cycle_count: 40, ...over } },
+  });
+  const data = buildLiveOverview({
+    live: latest({
+      raw_data: {
+        can: { 0: faults(), 1: faults({ over_voltage: true }) },
+        bms_state: 2,
+        bms_cycle_count: 41,
+        racks_reporting: ['0', '1'],
+      },
+    }),
+    history: [],
+    now: NOW,
+    formatAge,
+    formatTime,
+  });
+  assert.equal(data.state, 2);
+  assert.equal(data.readings.cycleCount, 41);
+  assert.equal(data.fault?.name, 'Over-voltage');
+  assert.equal(data.fault?.source, 'Rack 2');
+  assert.deepEqual(data.facts[1], { label: 'Racks reporting', value: 'Rack 1, Rack 2' });
+});
+
+test('racks and alerts are live from the CAN data; modules and cells still name a requirement', () => {
   assert.deepEqual(LIVE_SECTIONS, {
     overview: true,
     history: true,
-    racks: false,
+    racks: true,
     modules: false,
     cells: false,
-    alerts: false,
+    alerts: true,
   });
   for (const key of ['racks', 'modules', 'cells', 'alerts'] as const) {
     assert.match(BACKEND_REQUIREMENTS[key].endpoint, /^GET \/api\//);

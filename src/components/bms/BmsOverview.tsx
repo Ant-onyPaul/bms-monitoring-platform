@@ -76,7 +76,9 @@ export function BmsOverview({ data, device }: BmsOverviewProps) {
       ? undefined
       : data.fault
         ? `${data.fault.name} on ${data.fault.source}.`
-        : 'All racks reporting within configured limits.';
+        : isDemo
+          ? 'All racks reporting within configured limits.'
+          : 'No BMS fault active on any reporting rack.';
 
   const sampleCount = trends.soc.length;
 
@@ -157,7 +159,7 @@ export function BmsOverview({ data, device }: BmsOverviewProps) {
               />
             ) : (
               <LiveMetric
-                label="Pack temperature"
+                label={trends.temperatureKind === 'max-cell' ? 'Max cell temperature' : 'Pack temperature'}
                 value={fixed(readings.packTemperature, 1)}
                 unit="°C"
                 icon={IconTemperature}

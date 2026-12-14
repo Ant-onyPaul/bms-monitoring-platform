@@ -18,6 +18,8 @@ interface BmsAlertsProps {
   /** Events from the workspace data source, newest first. */
   alerts: AlertItem[];
   deviceLabel?: string;
+  /** Replaces the default event-log description. */
+  description?: string;
 }
 
 /* =============================================================================
@@ -30,7 +32,7 @@ interface BmsAlertsProps {
    Presentation only: events arrive as a prop from the workspace data source.
    ========================================================================== */
 
-export function BmsAlerts({ alerts: alertsData, deviceLabel }: BmsAlertsProps) {
+export function BmsAlerts({ alerts: alertsData, deviceLabel, description }: BmsAlertsProps) {
   const [filter, setFilter] = useState<FilterId>('all');
 
   const counts = useMemo(
@@ -53,9 +55,10 @@ export function BmsAlerts({ alerts: alertsData, deviceLabel }: BmsAlertsProps) {
       <PageHeader
         eyebrow="Event log"
         title="Alerts"
-        description={`Faults, warnings and informational events recorded for ${
-          deviceLabel ?? 'this device'
-        }, newest first.`}
+        description={
+          description ??
+          `Faults, warnings and informational events recorded for ${deviceLabel ?? 'this device'}, newest first.`
+        }
       />
 
       {/* Severity summary — doubles as the filter */}

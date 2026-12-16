@@ -73,7 +73,7 @@ type WorkspaceTab = {
    all six tabs — since the whole app is then a demo under the SIMULATED ribbon.
    ========================================================================== */
 
-const TABS: WorkspaceTab[] = [
+const ALL_TABS: WorkspaceTab[] = [
   { id: 'overview', label: 'Overview', icon: IconTrend },
   { id: 'racks', label: 'Racks', icon: IconRack },
   { id: 'modules', label: 'Modules', icon: IconModule },
@@ -81,6 +81,13 @@ const TABS: WorkspaceTab[] = [
   { id: 'history', label: 'History', icon: IconHistory },
   { id: 'alerts', label: 'Alerts', icon: IconWarning },
 ];
+
+/* The BMS CAN messages carry no per-module or per-cell data (only each rack's
+   extreme cells, shown on Racks), so the Modules and Cells tabs are left out of
+   the dashboard. Their views stay in the code for the local demo mode and for
+   when the BMS sends that data. */
+const HIDDEN_TABS: SectionId[] = DEMO_MODE ? [] : ['modules', 'cells'];
+const TABS: WorkspaceTab[] = ALL_TABS.filter((tab) => !HIDDEN_TABS.includes(tab.id));
 
 const UNAVAILABLE_COPY: Record<'racks' | 'modules' | 'cells' | 'alerts', { title: string; message: string; icon: WorkspaceTab['icon'] }> = {
   racks: {
@@ -191,7 +198,15 @@ export default function DeviceDetails() {
           <BmsOverview data={source.buildDemoOverview(deviceKey, device.device_identifier, !DEMO_MODE)} device={device} />
         ) : null;
       case 'racks':
-        return demoRacks && <RackOverview racks={demoRacks.racks} deviceLabel={deviceLabel} onModuleSelect={openModule} />;
+        return (
+          demoRacks && (
+            <RackOverview
+              racks={demoRacks.racks}
+              deviceLabel={deviceLabel}
+              onModuleSelect={HIDDEN_TABS.includes('cells') ? undefined : openModule}
+            />
+          )
+        );
       case 'modules':
         return demoRacks && (
           <ModuleOverview

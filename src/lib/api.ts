@@ -18,7 +18,16 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       ...options.headers,
     },
   });
-  const body = await response.json().catch(() => null);
+  // A body cut off in transit (slow link, dropped connection) does not parse.
+  // On a successful status that must be an error, never an empty result.
+  const parsed = await response
+    .json()
+    .then((value) => ({ ok: true as const, value }))
+    .catch(() => ({ ok: false as const, value: null }));
+  const body = parsed.value;
+  if (response.ok && !parsed.ok && response.status !== 204) {
+    throw new ApiError(response.status, 'The response was incomplete. It will be retried.');
+  }
   if (!response.ok) {
     // A dead session anywhere in the app sends the user back to sign in.
     if (response.status === 401 && token && path !== '/api/auth/login') {

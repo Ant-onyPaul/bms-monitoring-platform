@@ -25,7 +25,8 @@ export function useDeviceWorkspace(id: string) {
     let alive = true;
     const refresh = () =>
       getTelemetryHistory(id)
-        .then((rows) => { if (alive) setHistory(rows); })
+        // Only a real list replaces what is shown; a failed refresh keeps the last good data.
+        .then((rows) => { if (alive && Array.isArray(rows)) setHistory(rows); })
         .catch(() => {});
     refresh();
     const timer = window.setInterval(refresh, HISTORY_REFRESH_MS);
@@ -34,10 +35,16 @@ export function useDeviceWorkspace(id: string) {
 
   useEffect(() => {
     let alive = true;
-    const refresh = () =>
+    // One download at a time: on a slow link a refresh must not start while the last is still arriving.
+    let pending = false;
+    const refresh = () => {
+      if (pending) return;
+      pending = true;
       getRackHistory(id)
-        .then((rows) => { if (alive) setRackHistory(rows); })
-        .catch(() => {});
+        .then((rows) => { if (alive && Array.isArray(rows)) setRackHistory(rows); })
+        .catch(() => {})
+        .finally(() => { pending = false; });
+    };
     refresh();
     const timer = window.setInterval(refresh, RACK_HISTORY_REFRESH_MS);
     return () => { alive = false; window.clearInterval(timer); };
